@@ -188,6 +188,9 @@ func validateOptions(options Options, commandKey string) error {
 		if option.Spec.Key == "" {
 			return fmt.Errorf("option key is required")
 		}
+		if option.Meta.EnvOnly && strings.TrimSpace(option.Meta.EnvName) == "" {
+			return fmt.Errorf("environment-only option %q requires EnvName", key)
+		}
 		if option.Spec.Kind != StringOption && option.Spec.Kind != BoolOption && option.Spec.Kind != StringsOption {
 			return fmt.Errorf("option %q has unsupported kind", option.Spec.Key)
 		}
@@ -211,6 +214,9 @@ func validateEffectiveOptions(options []*Option, commandKey string) error {
 			return fmt.Errorf("effective options for command %q duplicate key %q", commandKey, option.Spec.Key)
 		}
 		keys[option.Spec.Key] = true
+		if option.Meta.EnvOnly {
+			continue
+		}
 		if names[option.Name()] {
 			return fmt.Errorf("effective options for command %q duplicate name --%s", commandKey, option.Name())
 		}
@@ -341,7 +347,7 @@ func globalOption(commands []*Command, token string) *Option {
 	name, _, _ = strings.Cut(name, "=")
 	for _, command := range commands {
 		for _, option := range command.Spec.Options {
-			if !option.Meta.Global {
+			if !option.Meta.Global || option.Meta.EnvOnly {
 				continue
 			}
 			if name == option.Name() || name == option.Meta.ShortName {
@@ -372,6 +378,9 @@ func copyOptionWithEnvPrefix(option *Option, envPrefix string) (*Option, error) 
 	meta, err := copy.Meta.ResolveEnvName(envPrefix)
 	if err != nil {
 		return nil, err
+	}
+	if meta.EnvOnly && strings.TrimSpace(meta.EnvName) == "" {
+		return nil, fmt.Errorf("environment-only option %q requires a nonempty resolved EnvName", copy.Spec.Key)
 	}
 	copy.Meta = meta
 	return copy, nil
@@ -412,14 +421,21 @@ func resolveOptionValues(options Options, execution *Execution) error {
 	return nil
 }
 
+func optionInputName(option *Option) string {
+	if option.Meta.EnvOnly {
+		return option.Meta.EnvName
+	}
+	return "--" + option.Name()
+}
+
 func validateRequiredOptions(options Options) error {
 	for _, option := range options {
 		if option.Spec.Required {
 			if option.Spec.Kind == StringsOption && len(option.StringSliceValue()) == 0 {
-				return fmt.Errorf("option --%s is required", option.Name())
+				return fmt.Errorf("option %s is required", optionInputName(option))
 			}
 			if option.Spec.Kind != StringsOption && option.StringValue() == "" {
-				return fmt.Errorf("option --%s is required", option.Name())
+				return fmt.Errorf("option %s is required", optionInputName(option))
 			}
 		}
 	}
@@ -435,7 +451,7 @@ func parseOptionValue(option *Option, value string) (any, error) {
 	}
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
-		return nil, fmt.Errorf("invalid boolean environment value %q for option --%s", value, option.Name())
+		return nil, fmt.Errorf("invalid boolean environment value %q for option %s", value, optionInputName(option))
 	}
 	return parsed, nil
 }

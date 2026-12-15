@@ -246,6 +246,12 @@ func helloHandler(execution *clic.Execution) error {
 }
 ```
 
+Set `OptionMeta.EnvOnly: true` together with `EnvName` to expose an option
+through the environment without registering a long or short flag. The option
+still uses its stable key and the usual environment parsing and default
+handling. Help lists visible env-only options under `ENVIRONMENT VARIABLES`.
+Flags that also accept environment overrides remain under `OPTIONS`.
+
 Use `clic.MustOptionsFrom` to compose options from factories. It rejects empty
 and duplicate option keys when the command tree is constructed.
 

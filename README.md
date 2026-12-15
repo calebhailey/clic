@@ -133,7 +133,7 @@ import (
 	"os"
 
 	"github.com/example/package/cli"
-	"github.com/herdworks/clic"
+	"github.com/calebhailey/clic"
 )
 
 func main() {
@@ -158,7 +158,7 @@ func main() {
 ```go
 package cli
 
-import "github.com/herdworks/clic"
+import "github.com/calebhailey/clic"
 
 var CLI = clic.CLI{
 	Command: clic.Command{
@@ -189,7 +189,7 @@ package cli
 import (
 	"fmt"
 
-	"github.com/herdworks/clic"
+	"github.com/calebhailey/clic"
 )
 
 // hello command

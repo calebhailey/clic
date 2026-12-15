@@ -1,6 +1,6 @@
 ---
 name: clic-cli
-description: Implement or refactor Go command-line interfaces using github.com/herdworks/clic. Use for clic command factories, metadata, command remixing, environment prefixes, aliases, links, help, list output, and CLI tests.
+description: Implement or refactor Go command-line interfaces using github.com/calebhailey/clic. Use for clic command factories, metadata, command remixing, environment prefixes, aliases, links, help, list output, and CLI tests.
 ---
 
 # clic CLI

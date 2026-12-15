@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/herdworks/clic"
+	"github.com/calebhailey/clic"
 )
 
 const clippyVersion = "0.3.0"

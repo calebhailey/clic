@@ -40,7 +40,7 @@ func DefaultHelp(meta CommandMeta, execution *Execution) error {
 		if len(visibleCommands(execution.Command.Commands)) != 0 {
 			generated += " [command]"
 		}
-		if len(visibleOptions(execution.Options)) != 0 {
+		if len(visibleOptions(execution.Options, false)) != 0 {
 			generated += " [options]"
 		}
 		usage = []string{generated}
@@ -83,10 +83,10 @@ func visibleCommands(commands Commands) []*Command {
 	return visible
 }
 
-func visibleOptions(options Options) []*Option {
+func visibleOptions(options Options, envOnly bool) []*Option {
 	visible := make([]*Option, 0, len(options))
 	for _, option := range options.Sorted() {
-		if !option.Meta.Hidden {
+		if !option.Meta.Hidden && option.Meta.EnvOnly == envOnly {
 			visible = append(visible, option)
 		}
 	}
@@ -124,33 +124,37 @@ func writeCommands(output *strings.Builder, commands Commands, parent MetadataTe
 }
 
 func writeOptions(output *strings.Builder, options Options, data MetadataTemplateData) error {
-	visible := visibleOptions(options)
-	if len(visible) == 0 {
-		return nil
-	}
-	metas := make([]OptionMeta, len(visible))
-	for index, option := range visible {
-		meta := option.Meta
-		meta.Name = option.Name()
-		meta, err := meta.Render(data)
-		if err != nil {
-			return err
+	for _, envOnly := range []bool{false, true} {
+		visible := visibleOptions(options, envOnly)
+		if len(visible) == 0 {
+			continue
 		}
-		metas[index] = meta
-	}
-	output.WriteString("\nOPTIONS\n")
-	width := 0
-	for index, meta := range metas {
-		option := *visible[index]
-		option.Meta = meta
-		if len(optionFlags(option)) > width {
-			width = len(optionFlags(option))
+		type row struct{ name, description string }
+		rows := make([]row, 0, len(visible))
+		width := 0
+		for _, original := range visible {
+			option := *original
+			option.Meta.Name = option.Name()
+			meta, err := option.Meta.Render(data)
+			if err != nil {
+				return err
+			}
+			option.Meta = meta
+			name := option.Meta.EnvName
+			if !envOnly {
+				name = optionFlags(option)
+			}
+			rows = append(rows, row{name, optionDescription(option)})
+			width = max(width, len(name))
 		}
-	}
-	for index, meta := range metas {
-		option := *visible[index]
-		option.Meta = meta
-		fmt.Fprintf(output, "\t%-*s  %s\n", width, optionFlags(option), optionDescription(option))
+		if envOnly {
+			output.WriteString("\nENVIRONMENT VARIABLES\n")
+		} else {
+			output.WriteString("\nOPTIONS\n")
+		}
+		for _, row := range rows {
+			fmt.Fprintf(output, "\t%-*s  %s\n", width, row.name, row.description)
+		}
 	}
 	return nil
 }
@@ -167,10 +171,10 @@ func optionDescription(option Option) string {
 	if option.Spec.Required {
 		description += " (required)"
 	}
-	if option.Meta.EnvName != "" {
+	if option.Meta.EnvName != "" && !option.Meta.EnvOnly {
 		description += " (env: " + option.Meta.EnvName + ")"
 	}
-	if option.Meta.ShowDefault && option.State.Value != nil && optionValueString(option) != "" {
+	if (!option.Meta.EnvOnly || option.State.Source == OptionSourceDefault) && option.Meta.ShowDefault && option.State.Value != nil && optionValueString(option) != "" {
 		description += fmt.Sprintf(" (default: %s)", optionValueString(option))
 	}
 	return description

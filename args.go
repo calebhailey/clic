@@ -11,6 +11,9 @@ type Arguments []string
 func parseArguments(execution *Execution, args Arguments) (Arguments, error) {
 	byName, byShort := map[string]*Option{}, map[string]*Option{}
 	for _, option := range execution.Options {
+		if option.Meta.EnvOnly {
+			continue
+		}
 		byName[option.Name()] = option
 		if option.Meta.ShortName != "" {
 			byShort[option.Meta.ShortName] = option

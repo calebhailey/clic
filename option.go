@@ -23,6 +23,7 @@ type OptionMeta struct {
 	ShortName   string
 	Description string
 	EnvName     string
+	EnvOnly     bool // Resolve from EnvName without registering command-line flags.
 	Default     any
 	Global      bool
 	Hidden      bool

@@ -238,7 +238,6 @@ func TestAutoValidation(t *testing.T) {
 		"path":             func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "website" },
 		"kind":             func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "verbose" },
 		"empty suppressed": func(c *CLI) { c.Commands = Commands{"a": {Spec: CommandSpec{Key: "a", AutoConfig: true}}} },
-		"child":            func(c *CLI) { c.Commands = Commands{"theme": {Spec: CommandSpec{Key: "theme"}}} },
 		"authored":         func(c *CLI) { c.Commands = Commands{"config": {Spec: CommandSpec{Key: "config"}}} },
 		"alias": func(c *CLI) {
 			c.Commands = Commands{"a": {Spec: CommandSpec{Key: "a"}, Meta: CommandMeta{Aliases: []string{"config"}}}}
@@ -385,4 +384,39 @@ func TestSelectorFollowsLinks(t *testing.T) {
 	s.expect(t, "", "--config", "link/../site.json", "config", "set", "verbose", "false")
 	s.expect(t, "false\n", "--config", "other/site.json", "config", "get", "verbose", "--saved")
 	s.expect(t, "true\n", "config", "get", "verbose", "--saved")
+}
+
+func TestOptionAndChildShareName(t *testing.T) {
+	s := newSite(t)
+	// The root option and child share the stable key "style" and mounted name "theme".
+	s.cli.Spec.Options["style"].Meta.Global = true
+	color := &Option{Spec: OptionSpec{Key: "color", Configurable: true}}
+	s.cli.Commands = Commands{"style": {
+		Meta: CommandMeta{Name: "theme"},
+		Spec: CommandSpec{Key: "style", Options: Options{"color": color}, Handler: func(e *Execution) error {
+			_, err := fmt.Fprintln(e.Stdout, e.Options.StringValue("style"), e.Options.StringValue("color"))
+			return err
+		}},
+	}}
+	if err := s.cli.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	s.expect(t, "", "config", "set", "theme", "dark")
+	s.expect(t, "", "config", "set", "theme.color", "blue")
+	s.expect(t, "dark\n", "config", "get", "theme")
+	s.expect(t, "blue\n", "config", "get", "theme.color")
+	s.expect(t, "dark blue\n", "theme")
+	s.expect(t, "light blue\n", "--theme", "light", "theme")
+	help, _ := s.run(t, false, "--help")
+	if !strings.Contains(help, "--theme") || !strings.Contains(help, "\ttheme") {
+		t.Fatal(help)
+	}
+	// The same prefix relationship in storage would require a scalar to be an object.
+	color.Spec.ConfigNamespace = []string{"website", "theme"}
+	if err := s.cli.Validate(); err == nil || !strings.Contains(err.Error(), "configuration leaf") {
+		t.Fatal(err)
+	}
+	color.Spec.ConfigNamespace = nil
+	s.cli.Spec.AutoConfig = false
+	s.expect(t, "light blue\n", "theme", "--theme=light")
 }

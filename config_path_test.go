@@ -79,3 +79,76 @@ func TestConfigFileExpansion(t *testing.T) {
 	e.UserHome = t.TempDir()
 	run("system\n", "config", "get", "theme")
 }
+
+func TestConfigSetDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		existing, override, blocked bool
+		want                        string
+	}{
+		{name: "create project file", want: "project"},
+		{name: "update existing home file", existing: true, want: "home"},
+		{name: "explicit override", existing: true, override: true, want: "override"},
+		{name: "failed project creation", blocked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := siteCLI()
+			c.ConfigFiles = []string{".site/config.json", "{{ .UserHome }}/.config/site/config.json"}
+			e := testExecution(nil)
+			e.WorkingDirectory, e.UserHome = t.TempDir(), t.TempDir()
+			paths := map[string]string{
+				"project":  filepath.Join(e.WorkingDirectory, ".site", "config.json"),
+				"home":     filepath.Join(e.UserHome, ".config", "site", "config.json"),
+				"override": filepath.Join(e.WorkingDirectory, "profile", "config.json"),
+			}
+			if tc.existing {
+				if err := os.MkdirAll(filepath.Dir(paths["home"]), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(paths["home"], []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.blocked {
+				// Discovery sees a missing target. Creation fails because the
+				// link target ends in a directory separator.
+				if err := os.Mkdir(filepath.Dir(paths["project"]), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("missing/", paths["project"]); err != nil {
+					t.Skip(err)
+				}
+			}
+			args := Arguments{"config", "set", "theme", "dark"}
+			if tc.override {
+				args = append(args, "--config", "profile/config.json")
+			}
+			result := c.Run(e, args)
+			if (result.Error != nil) != tc.blocked || (result.ExitCode != 0) != tc.blocked {
+				t.Fatal(result)
+			}
+			for key, path := range paths {
+				data, err := os.ReadFile(path)
+				switch {
+				case key == tc.want:
+					if err != nil || !bytes.Contains(data, []byte(`"theme": "dark"`)) {
+						t.Errorf("%s: %s %v", key, data, err)
+					}
+				case key == "home" && tc.existing:
+					if err != nil || string(data) != "{}" {
+						t.Errorf("unexpected home edit: %s %v", data, err)
+					}
+				default:
+					if !os.IsNotExist(err) {
+						t.Errorf("unexpected file %s: %v", path, err)
+					}
+				}
+			}
+			if tc.blocked {
+				if _, err := os.Stat(filepath.Join(e.UserHome, ".config")); !os.IsNotExist(err) {
+					t.Fatal("created home configuration directory")
+				}
+			}
+		})
+	}
+}

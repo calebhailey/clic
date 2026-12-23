@@ -143,7 +143,9 @@ management address while the storage path stays the same.
   Only `set` creates a missing file, at the override or first candidate.
 * The first enabled command on each branch manages its subtree. Addresses use
   dot-separated mounted names relative to that command and the option's long
-  name. Hidden settings are included. Global settings appear at declaration.
+  name. An option and a child command can share a name. For example, `theme`
+  and `theme.color` are distinct settings. Their JSON paths must still allow
+  both values to coexist. Hidden settings are included. Global settings appear at declaration.
   Run `cli.Validate()` in tests to catch conflicts before release.
 * `get --saved` prints only stored data. Absence succeeds with zero output.
   `get --verbose` explains resolution on stderr. Errors are returned through

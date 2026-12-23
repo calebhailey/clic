@@ -88,11 +88,6 @@ func (c *composition) validateIdentifiers(cmd *Command, path string) error {
 			return err
 		}
 	}
-	children := make(map[string]bool, len(cmd.Commands))
-	for _, child := range cmd.Commands {
-		children[child.Spec.Key] = true
-		children[child.Name()] = true
-	}
 	for _, opt := range cmd.Spec.Options.Sorted() {
 		for _, id := range []string{opt.Spec.Key, opt.Name(), opt.Spec.ConfigKey, opt.Meta.ShortName} {
 			if id == "" {
@@ -107,13 +102,8 @@ func (c *composition) validateIdentifiers(cmd *Command, path string) error {
 				return err
 			}
 		}
-		for _, name := range []string{opt.Spec.Key, opt.Name()} {
-			if name == "config" {
-				c.selectorConflict = path
-			}
-			if children[name] {
-				return fmt.Errorf("%s: option %q conflicts with child command %q", path, opt.Spec.Key, name)
-			}
+		if opt.Spec.Key == "config" || opt.Name() == "config" {
+			c.selectorConflict = path
 		}
 	}
 	return nil

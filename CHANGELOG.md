@@ -23,9 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 * **Compatibility**. Use keyed literals for `CLI`, `Execution`, `CommandSpec` and `OptionSpec`.
   The `ConfigNamespace` slice makes `OptionSpec` non-comparable, including in
   structs that embed it. Use stable keys for maps and comparisons.
-  Validation now rejects dotted identifiers and option/child command
-  collisions even without AutoConfig. Enabling AutoConfig reserves the option
-  key and long name `config` throughout the CLI.
+  Validation now rejects dotted identifiers even without AutoConfig. Enabling
+  AutoConfig reserves the option key and long name `config` throughout the CLI.
 
 ## v0.4.4 (2026-09-02)
 

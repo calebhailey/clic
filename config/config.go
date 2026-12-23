@@ -88,7 +88,8 @@ func (f *File) Exists(path []string) (bool, error) {
 	return ok, err
 }
 
-// Set creates missing parents and writes a JSON value. Without override,
+// Set creates missing directories (0700) and parent objects before writing
+// a JSON value. New files use mode 0600. Without override,
 // objects require objects, arrays require arrays, and arrays containing
 // objects or arrays require another such array.
 func (f *File) Set(path []string, value any, override bool) error {

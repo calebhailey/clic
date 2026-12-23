@@ -130,8 +130,8 @@ The standalone [config package](./config/) provides `Get`, `Exists`, `Set` and
 `Unset` on `config.File{Name: path}`. Lookups share a snapshot. Mutations read
 fresh data and replace regular files using a same-directory temporary file.
 Reads and writes follow symlinks. Atomic replacement preserves the link and
-updates its target. New files use mode `0600`. Concurrent writers can overwrite
-one another.
+updates its target. Only `Set` creates missing directories (mode `0700`) and
+files (mode `0600`). Concurrent writers can overwrite one another.
 
 ## Presentation templates and remixing
 

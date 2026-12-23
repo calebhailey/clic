@@ -51,6 +51,12 @@ func destination(name string) (string, fs.FileMode, error) {
 		if dir == "" {
 			dir = "."
 		}
+		if leaf == "" {
+			return "", 0, fmt.Errorf("expected a configuration filename at %q", name)
+		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return "", 0, err
+		}
 		dir, err = filepath.EvalSymlinks(dir)
 		if err != nil {
 			return "", 0, err

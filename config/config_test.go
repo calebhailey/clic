@@ -273,3 +273,50 @@ func TestUnicodeKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestSetCreatesPrivateDirectories(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0750); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(root, "one", "two")
+	f := File{Name: filepath.Join(parent, "settings.json")}
+	path := []string{"theme"}
+	if ok, err := f.Exists(path); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := f.Unset(path, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(path, make(chan int), false); err == nil {
+		t.Fatal("invalid value accepted")
+	}
+	if _, err := os.Stat(filepath.Dir(parent)); !os.IsNotExist(err) {
+		t.Fatalf("unexpected parent before successful Set: %v", err)
+	}
+	if err := f.Set(path, "dark", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]os.FileMode{root: 0750, filepath.Dir(parent): 0700, parent: 0700, f.Name: 0600} {
+		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != want {
+			t.Errorf("%s: got %v, %v, want %o", name, info, err, want)
+		}
+	}
+}
+
+func TestSetCreatesMissingLinkTargetParents(t *testing.T) {
+	dir := t.TempDir()
+	f := File{Name: filepath.Join(dir, "link")}
+	if err := os.Symlink("nested/config.json", f.Name); err != nil {
+		t.Skip(err)
+	}
+	if err := f.Set([]string{"theme"}, "dark", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Readlink(f.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+}

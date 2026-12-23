@@ -18,6 +18,20 @@ func TestMustOptionsFrom(t *testing.T) {
 	mustPanic(t, func() { MustOptionsFrom(func() Option { return Option{} }) })
 }
 
+func TestOptionConfigKey(t *testing.T) {
+	option := Option{Meta: OptionMeta{Name: "base-url"}, Spec: OptionSpec{Key: "baseurl"}}
+	if got := option.ConfigKey(); got != "baseurl" {
+		t.Fatalf("ConfigKey() = %q, want baseurl", got)
+	}
+	option.Spec.ConfigKey = "base_url"
+	if got := option.ConfigKey(); got != "base_url" {
+		t.Fatalf("ConfigKey() = %q, want base_url", got)
+	}
+	if option.Name() != "base-url" || option.Spec.Key != "baseurl" {
+		t.Fatalf("configuration override changed option identity: %#v", option)
+	}
+}
+
 func TestOptionNameDefaultsToSpecKey(t *testing.T) {
 	var name string
 	cli := commandCLI(Options{

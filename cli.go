@@ -3,6 +3,8 @@ package clic
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -11,6 +13,8 @@ import (
 type CLI struct {
 	Command
 	Version string
+	// ConfigFiles lists discovery candidates in priority order. Only one is used.
+	ConfigFiles []string
 }
 
 // Result is the outcome of one CLI run.
@@ -21,18 +25,15 @@ type Result struct {
 
 // Validate verifies that a CLI composition has an unambiguous command and option namespace.
 func (cli CLI) Validate() error {
-	if err := validateCommandTree(cli.Command, "entrypoint"); err != nil {
-		return err
-	}
-	return validateOptionTree(cli.Command, nil)
+	_, _, err := cli.prepare()
+	return err
 }
 
 // Run validates, resolves, parses, and executes one command without process-global side effects.
 func (cli CLI) Run(execution Execution, args Arguments) Result {
-	var err error
-
-	// does the CLI contain a valid command tree?
-	if err = cli.Validate(); err != nil {
+	// Validate and generate the execution-local command tree.
+	cli, management, err := cli.prepare()
+	if err != nil {
 		return WarningResult(err)
 	}
 
@@ -47,10 +48,17 @@ func (cli CLI) Run(execution Execution, args Arguments) Result {
 	if execution.Command.IsNamespace() && len(execution.Command.State.Arguments) != 0 {
 		return WarningResult(fmt.Errorf("unknown command %q", execution.Command.State.Arguments[0]))
 	}
-	if err := resolveOptionValues(execution.Options, &execution); err != nil {
+	if settings, ok := management[strings.Join(execution.CommandPath, ".")]; ok {
+		return cli.runManagement(&execution, settings)
+	}
+	file, err := cli.selectFile(&execution, len(management) > 0, false)
+	if err != nil {
 		return WarningResult(err)
 	}
-	if help, ok := execution.Options["help"]; ok && help.BoolValue() {
+	if err := resolveOptionValues(execution.Options, &execution, file); err != nil {
+		return WarningResult(err)
+	}
+	if execution.Command.Spec.Help != nil && execution.Options.BoolValue("help") {
 		if err := execution.Command.Help(&execution); err != nil {
 			return WarningResult(err)
 		}
@@ -100,7 +108,8 @@ func validateCommandTree(command Command, location string) error {
 		return err
 	}
 	mounted := map[string]bool{}
-	for key, child := range command.Commands {
+	for _, key := range slices.Sorted(maps.Keys(command.Commands)) {
+		child := command.Commands[key]
 		if child == nil {
 			return fmt.Errorf("command %q contains a nil child", command.Spec.Key)
 		}
@@ -113,7 +122,7 @@ func validateCommandTree(command Command, location string) error {
 		mounted[key] = true
 	}
 	names := map[string]string{}
-	for _, child := range command.Commands {
+	for _, child := range command.Commands.Sorted() {
 		for _, name := range append([]string{child.Name()}, child.Meta.Aliases...) {
 			if name == "" {
 				return fmt.Errorf("command %q has an empty alias", child.Spec.Key)
@@ -154,7 +163,7 @@ func validateCommandTree(command Command, location string) error {
 
 func validateOptionTree(command Command, globals []*Option) error {
 	effective := append([]*Option(nil), globals...)
-	for _, option := range command.Spec.Options {
+	for _, option := range command.Spec.Options.Sorted() {
 		effective = append(effective, option)
 	}
 	if command.Spec.Help != nil {
@@ -164,12 +173,12 @@ func validateOptionTree(command Command, globals []*Option) error {
 		return err
 	}
 	nextGlobals := append([]*Option(nil), globals...)
-	for _, option := range command.Spec.Options {
+	for _, option := range command.Spec.Options.Sorted() {
 		if option.Meta.Global {
 			nextGlobals = append(nextGlobals, option)
 		}
 	}
-	for _, child := range command.Commands {
+	for _, child := range command.Commands.Sorted() {
 		if err := validateOptionTree(*child, nextGlobals); err != nil {
 			return err
 		}
@@ -178,7 +187,8 @@ func validateOptionTree(command Command, globals []*Option) error {
 }
 
 func validateOptions(options Options, commandKey string) error {
-	for key, option := range options {
+	for _, key := range slices.Sorted(maps.Keys(options)) {
+		option := options[key]
 		if option == nil {
 			return fmt.Errorf("command %q contains a nil option", commandKey)
 		}
@@ -197,8 +207,8 @@ func validateOptions(options Options, commandKey string) error {
 		if option.Meta.Default != nil && !defaultMatches(option.Spec.Kind, option.Meta.Default) {
 			return fmt.Errorf("option %q default does not match its kind", option.Spec.Key)
 		}
-		if option.Spec.Kind == BoolOption && option.Meta.Default == true {
-			return fmt.Errorf("boolean option %q default must be false", option.Spec.Key)
+		if option.Spec.Secret && option.Spec.Configurable {
+			return fmt.Errorf("secret option %q cannot be configurable", key)
 		}
 	}
 	return nil
@@ -362,6 +372,7 @@ func copyOptions(options Options) Options {
 
 func copyOption(option *Option) *Option {
 	copy := *option
+	copy.Spec.ConfigNamespace = append([]string(nil), option.Spec.ConfigNamespace...)
 	copy.Meta.Name = option.Name()
 	copy.State = OptionState{}
 	return &copy
@@ -377,53 +388,27 @@ func copyOptionWithEnvPrefix(option *Option, envPrefix string) (*Option, error) 
 	return copy, nil
 }
 
-func resolveOptionValues(options Options, execution *Execution) error {
-	for _, option := range options {
-		if option.State.Value == nil {
-			if option.Meta.EnvName != "" && execution.LookupEnv != nil {
-				if value, ok := execution.LookupEnv(option.Meta.EnvName); ok {
-					parsed, err := parseOptionValue(option, value)
-					if err != nil {
-						return err
-					}
-					option.State.Value = parsed
-					option.State.Source = OptionSourceEnvironment
-				}
-			}
-			if option.State.Value == nil && option.Meta.Default != nil {
-				if option.Spec.Kind == StringsOption {
-					option.State.Value = normalizeStringSlice(option.Meta.Default.([]string))
-				} else {
-					option.State.Value = option.Meta.Default
-				}
-				option.State.Source = OptionSourceDefault
-			}
-			if option.State.Value == nil {
-				if option.Spec.Kind == BoolOption {
-					option.State.Value = false
-				} else if option.Spec.Kind == StringsOption {
-					option.State.Value = []string{}
-				} else {
-					option.State.Value = ""
-				}
-			}
+func validateRequiredOptions(options Options) error {
+	for _, o := range options.Sorted() {
+		if err := o.validateRequired(); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func validateRequiredOptions(options Options) error {
-	for _, option := range options {
-		if option.Spec.Required {
-			if option.Spec.Kind == StringsOption && len(option.StringSliceValue()) == 0 {
-				return fmt.Errorf("option --%s is required", option.Name())
-			}
-			if option.Spec.Kind != StringsOption && option.StringValue() == "" {
-				return fmt.Errorf("option --%s is required", option.Name())
-			}
-		}
+func (o Option) validateRequired() error {
+	if !o.Spec.Required {
+		return nil
 	}
-	return nil
+	if o.Spec.Kind == StringsOption {
+		if len(o.StringSliceValue()) > 0 {
+			return nil
+		}
+	} else if o.StringValue() != "" {
+		return nil
+	}
+	return fmt.Errorf("option --%s is required", o.Name())
 }
 
 func parseOptionValue(option *Option, value string) (any, error) {
@@ -435,6 +420,9 @@ func parseOptionValue(option *Option, value string) (any, error) {
 	}
 	parsed, err := strconv.ParseBool(value)
 	if err != nil {
+		if option.Spec.Secret {
+			return nil, fmt.Errorf("invalid boolean environment value for option --%s", option.Name())
+		}
 		return nil, fmt.Errorf("invalid boolean environment value %q for option --%s", value, option.Name())
 	}
 	return parsed, nil

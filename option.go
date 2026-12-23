@@ -36,6 +36,14 @@ type OptionSpec struct {
 	Kind      OptionKind
 	Separator string
 	Required  bool
+	// Configurable enables persisted resolution independently of management commands.
+	Configurable bool
+	// ConfigNamespace lists literal parent keys relative to the document root.
+	ConfigNamespace []string
+	// Secret hides the value in built-in help and precludes Configurable.
+	Secret bool
+	// ConfigKey overrides Key only for the final segment of a configuration path.
+	ConfigKey string
 }
 
 // OptionState is execution-local parsed option state.
@@ -52,6 +60,7 @@ const (
 	OptionSourceDefault
 	OptionSourceEnvironment
 	OptionSourceArgument
+	OptionSourceConfig
 )
 
 // OptionKind identifies an option value type.
@@ -97,6 +106,14 @@ func (meta OptionMeta) ResolveEnvName(envPrefix string) (OptionMeta, error) {
 func (option Option) Name() string {
 	if option.Meta.Name != "" {
 		return option.Meta.Name
+	}
+	return option.Spec.Key
+}
+
+// ConfigKey returns the option's configuration key, defaulting to its stable key.
+func (option Option) ConfigKey() string {
+	if option.Spec.ConfigKey != "" {
+		return option.Spec.ConfigKey
 	}
 	return option.Spec.Key
 }

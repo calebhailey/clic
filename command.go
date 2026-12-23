@@ -56,11 +56,13 @@ type MetadataTemplateData struct {
 
 // CommandSpec is reusable command behavior.
 type CommandSpec struct {
-	Key       string
-	Options   Options
-	Help      func(CommandMeta, *Execution) error
-	Validator func(*Execution) error
-	Handler   func(*Execution) error
+	// AutoConfig requests generated configuration management for this subtree.
+	AutoConfig bool
+	Key        string
+	Options    Options
+	Help       func(CommandMeta, *Execution) error
+	Validator  func(*Execution) error
+	Handler    func(*Execution) error
 }
 
 // CommandState is execution-local command state.

@@ -170,7 +170,7 @@ func optionDescription(option Option) string {
 	if option.Meta.EnvName != "" {
 		description += " (env: " + option.Meta.EnvName + ")"
 	}
-	if option.Meta.ShowDefault && option.State.Value != nil && optionValueString(option) != "" {
+	if !option.Spec.Secret && option.Meta.ShowDefault && option.State.Value != nil && optionValueString(option) != "" {
 		description += fmt.Sprintf(" (default: %s)", optionValueString(option))
 	}
 	return description

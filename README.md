@@ -55,6 +55,84 @@ Handlers can read effective values with `execution.Options.StringValue(key)`,
 `BoolValue(key)`, and `StringValues(key)`. Each returns its zero value for
 an absent key or a value of another kind.
 
+Boolean options accept `--verbose`, `--verbose=true`, and `--verbose=false`
+and their short equivalents. The bare flag means true. A separate token in
+`--verbose false` remains positional. Boolean defaults may be true.
+
+## Configuration
+
+Mark options with `OptionSpec.Configurable` and supply `CLI.ConfigFiles` to
+read JSON settings. Enable `CommandSpec.AutoConfig` to also generate management
+commands and one global `--config` selector.
+
+```go
+cli := clic.CLI{
+    ConfigFiles: []string{"site.json", "website.json"},
+    Command: clic.Command{
+        Meta: clic.CommandMeta{EnvPrefix: "SITE_"},
+        Spec: clic.CommandSpec{
+            Key: "site", AutoConfig: true, Help: clic.DefaultHelp,
+            Options: clic.Options{
+                "style": {
+                    Meta: clic.OptionMeta{
+                        Name: "theme", EnvName: "{{ .EnvPrefix }}THEME",
+                        Default: "system", ShowDefault: true,
+                    },
+                    Spec: clic.OptionSpec{
+                        Key: "style", Kind: clic.StringOption, Configurable: true,
+                        ConfigNamespace: []string{"website"}, ConfigKey: "theme",
+                    },
+                },
+            },
+        },
+    },
+}
+```
+
+```sh
+site config list
+site config set theme dark
+SITE_THEME=light site config get theme --verbose
+site config get theme --saved
+site config list --resolved
+site config unset theme
+```
+
+The flag is `--theme`, the handler looks up `style`, and the JSON path is
+`website.theme`. Omit `ConfigNamespace` for a top-level key. Omit `ConfigKey`
+to use the option's stable key. Renaming a mounted command changes its
+management address while the storage path stays the same.
+
+* Values resolve from an explicit argument, environment, saved value, declared
+  default, then zero value. Inspect `Option.State.Source` to identify the winner.
+  Saved false, empty strings and empty arrays are present. JSON null cannot
+  supply a typed option.
+* Paths are relative to `Execution.WorkingDirectory`. With AutoConfig, an
+  explicit `--config` wins over the root prefix plus `CONFIG` (here `SITE_CONFIG`).
+  An empty prefix disables that binding. Otherwise clic selects the first
+  existing candidate, even when empty or malformed. Files are never merged.
+  Only `set` creates a missing file, at the override or first candidate.
+* The first enabled command on each branch manages its subtree. Addresses use
+  dot-separated mounted names relative to that command and the option's long
+  name. Hidden settings are included. Global settings appear at declaration.
+  Run `cli.Validate()` in tests to catch conflicts before release.
+* `get --saved` prints only stored data. Absence succeeds with zero output.
+  `get --verbose` explains resolution on stderr. Errors are returned through
+  `Result.Error` for the application to print once. Plain `list` needs no file.
+* `set` accepts comma-separated lists and writes JSON arrays. Use `--` before
+  positional values that begin with a dash. `unset` is idempotent. Use
+  `--force` only after inspecting a protected leaf, since its entire contents
+  can be discarded. Invalid parents and malformed documents still fail.
+* `OptionSpec.Secret` hides values in built-in help and cannot be combined with
+  `Configurable`. Custom help and custom configuration code control their own output.
+
+The standalone [config package](./config/) provides `Get`, `Exists`, `Set` and
+`Unset` on `config.File{Name: path}`. Lookups share a snapshot. Mutations read
+fresh data and replace regular files using a same-directory temporary file.
+Reads and writes follow symlinks. Atomic replacement preserves the link and
+updates its target. New files use mode `0600`. Concurrent writers can overwrite
+one another.
+
 ## Presentation templates and remixing
 
 `CommandMeta.Description`, `CommandMeta.Usage`, and `OptionMeta.Description`

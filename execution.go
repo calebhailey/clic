@@ -14,9 +14,11 @@ type Execution struct {
 	Stderr           io.Writer
 	LookupEnv        func(string) (string, bool)
 	WorkingDirectory string
-	Command          *Command
-	CommandPath      []string
-	Options          Options
+	// UserHome supplies the optional {{ .UserHome }} configuration path prefix.
+	UserHome    string
+	Command     *Command
+	CommandPath []string
+	Options     Options
 }
 
 // RootCommandName returns the current CLI entrypoint's mounted name.

@@ -296,7 +296,8 @@ func TestConfigDisabled(t *testing.T) {
 		o.Spec.Configurable = false
 	}
 	s.cli.Spec.Options["config"] = &Option{Spec: OptionSpec{Key: "config"}, Meta: OptionMeta{Global: true}}
-	s.cli.ConfigFiles = []string{""}
+	// An unused discovery path must not require an injected home directory.
+	s.cli.ConfigFiles = []string{"{{ .UserHome }}/site.json"}
 	s.env["SITE_CONFIG"] = "invalid"
 	s.expect(t, `"system" default true ["one"] ["config"]`, "--config=app.json", "config")
 	s.expect(t, `"system" default false ["one"] []`, "--verbose=false")

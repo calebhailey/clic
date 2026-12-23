@@ -30,6 +30,11 @@ func (cli CLI) prepare() (CLI, managementIndex, error) {
 	if err := validateCommandTree(cli.Command, "entrypoint"); err != nil {
 		return cli, nil, err
 	}
+	for i, candidate := range cli.ConfigFiles {
+		if _, err := parseConfigPath(candidate); err != nil {
+			return cli, nil, fmt.Errorf("CLI.ConfigFiles[%d] %q: %w", i, candidate, err)
+		}
+	}
 	index := composition{
 		root:       cli.Name(),
 		management: managementIndex{},
@@ -41,7 +46,7 @@ func (cli CLI) prepare() (CLI, managementIndex, error) {
 		return cli, nil, err
 	}
 	if len(index.management) > 0 {
-		if len(cli.ConfigFiles) == 0 || cli.ConfigFiles[0] == "" {
+		if len(cli.ConfigFiles) == 0 {
 			return cli, nil, fmt.Errorf("AutoConfig requires a nonempty default filename in CLI.ConfigFiles")
 		}
 		if index.selectorConflict != "" {

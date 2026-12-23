@@ -136,7 +136,7 @@ management address while the storage path stays the same.
   default, then zero value. Inspect `Option.State.Source` to identify the winner.
   Saved false, empty strings and empty arrays are present. JSON null cannot
   supply a typed option.
-* Paths are relative to `Execution.WorkingDirectory`. With AutoConfig, an
+* Relative paths use `Execution.WorkingDirectory`. With AutoConfig, an
   explicit `--config` wins over the root prefix plus `CONFIG` (here `SITE_CONFIG`).
   An empty prefix disables that binding. Otherwise clic selects the first
   existing candidate, even when empty or malformed. Files are never merged.
@@ -161,6 +161,37 @@ fresh data and replace regular files using a same-directory temporary file.
 Reads and writes follow symlinks. Atomic replacement preserves the link and
 updates its target. Only `Set` creates missing directories (mode `0700`) and
 files (mode `0600`). Concurrent writers can overwrite one another.
+
+### Configuration file locations
+
+Supply the home directory at the process boundary if any candidate uses
+`{{ .UserHome }}`. For example, to prefer a local file and then check a
+user-level file:
+
+```go
+home, err := os.UserHomeDir()
+if err != nil {
+    return err
+}
+execution.UserHome = home
+execution.WorkingDirectory = "."
+cli.ConfigFiles = []string{
+    "{{ .WorkingDirectory }}/site.json",
+    "{{ .UserHome }}/.config/site/config.json",
+}
+```
+
+A plain `site.json` also uses the working directory. If neither file exists,
+`config set` creates the first one. Put the home path first to create the
+user-level file by default.
+
+`CLI.Validate()` accepts relative filenames with an optional leading
+`{{ .UserHome }}/` or `{{ .WorkingDirectory }}/`. It rejects absolute paths,
+`~`, parent components (`..`), and other template expressions. An explicit
+prefix requires a nonempty execution field when discovery reaches it.
+The checks help prevent mistakes and do not restrict symlink targets.
+Runtime overrides such as `--config ../shared.json` or an absolute path in
+`SITE_CONFIG` remain available and are treated as literal paths.
 
 ## Presentation templates and remixing
 

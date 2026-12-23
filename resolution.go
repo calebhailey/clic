@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/calebhailey/clic/config"
@@ -17,13 +16,6 @@ func (o Option) configPath() []string {
 
 // Resolve the selector independently. A custom --config remains application-owned.
 func (cli CLI) selectFile(e *Execution, auto, mutation bool) (*config.File, error) {
-	path := func(name string) string {
-		if filepath.IsAbs(name) || e.WorkingDirectory == "" {
-			return name
-		}
-		// Keep ".." after symlinks for the filesystem to resolve.
-		return e.WorkingDirectory + string(filepath.Separator) + name
-	}
 	if auto {
 		selector := e.Options["config"]
 		if err := resolveOption(selector, e, nil, nil); err != nil {
@@ -33,7 +25,7 @@ func (cli CLI) selectFile(e *Execution, auto, mutation bool) (*config.File, erro
 			if selector.StringValue() == "" {
 				return nil, fmt.Errorf("empty --config path")
 			}
-			file := &config.File{Name: path(selector.StringValue())}
+			file := &config.File{Name: relativeTo(e.WorkingDirectory, selector.StringValue())}
 			if !mutation {
 				if _, err := os.Stat(file.Name); err != nil {
 					return nil, err
@@ -45,11 +37,19 @@ func (cli CLI) selectFile(e *Execution, auto, mutation bool) (*config.File, erro
 	if !auto && !hasConfigurable(e.Options) {
 		return nil, nil
 	}
-	for _, candidate := range cli.ConfigFiles {
-		if candidate == "" {
-			return nil, fmt.Errorf("empty configuration filename")
+	var first string
+	for i, candidate := range cli.ConfigFiles {
+		path, err := parseConfigPath(candidate)
+		if err != nil {
+			return nil, err
 		}
-		name := path(candidate)
+		name, err := path.expand(e)
+		if err != nil {
+			return nil, fmt.Errorf("CLI.ConfigFiles[%d]: %w", i, err)
+		}
+		if i == 0 {
+			first = name
+		}
 		if _, err := os.Stat(name); err == nil {
 			return &config.File{Name: name}, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -57,7 +57,7 @@ func (cli CLI) selectFile(e *Execution, auto, mutation bool) (*config.File, erro
 		}
 	}
 	if mutation {
-		return &config.File{Name: path(cli.ConfigFiles[0])}, nil
+		return &config.File{Name: first}, nil
 	}
 	return nil, nil
 }

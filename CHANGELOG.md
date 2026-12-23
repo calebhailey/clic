@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## Unreleased
 
+* Added `Execution.UserHome` and optional `{{ .UserHome }}/` and
+  `{{ .WorkingDirectory }}/` prefixes for relative `CLI.ConfigFiles` entries.
+  Explicit file overrides still accept absolute paths and parent traversal.
 * Added `OptionSpec.Validator` for typed option values, including proposed
   configuration writes. Set creates missing directories with mode `0700`.
 * Added `OptionSpec.ConfigKey` and `Option.ConfigKey()` to select a configuration
@@ -17,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 * Added `OptionSpec.Secret` to suppress built-in help values and prevent
   persistence by generated commands.
 * Boolean options now accept explicit values with `=` and true defaults.
-* **Compatibility**. Use keyed literals for `CLI`, `CommandSpec` and `OptionSpec`.
+* **Compatibility**. Use keyed literals for `CLI`, `Execution`, `CommandSpec` and `OptionSpec`.
   The `ConfigNamespace` slice makes `OptionSpec` non-comparable, including in
   structs that embed it. Use stable keys for maps and comparisons.
   Validation now rejects dotted identifiers and option/child command

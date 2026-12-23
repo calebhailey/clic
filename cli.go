@@ -13,7 +13,9 @@ import (
 type CLI struct {
 	Command
 	Version string
-	// ConfigFiles lists discovery candidates in priority order. Only one is used.
+	// ConfigFiles lists relative discovery paths in priority order. An optional
+	// {{ .UserHome }}/ or {{ .WorkingDirectory }}/ prefix selects the base.
+	// Only the first existing candidate is used.
 	ConfigFiles []string
 }
 

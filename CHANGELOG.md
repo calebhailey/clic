@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## Unreleased
 
+* Added `OptionSpec.Validator` for typed option values, including proposed
+  configuration writes. Set creates missing directories with mode `0700`.
 * Added `OptionSpec.ConfigKey` and `Option.ConfigKey()` to select a configuration
   leaf key independently of the option's stable key and flag name.
 * Added opt-in JSON configuration discovery, typed saved values,

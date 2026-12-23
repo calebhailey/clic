@@ -44,6 +44,9 @@ type OptionSpec struct {
 	Secret bool
 	// ConfigKey overrides Key only for the final segment of a configuration path.
 	ConfigKey string
+	// Validator checks one typed value after required checks. It receives a
+	// snapshot and should not include sensitive values in returned errors.
+	Validator func(Option) error
 }
 
 // OptionState is execution-local parsed option state.

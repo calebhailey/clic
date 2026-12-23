@@ -23,10 +23,13 @@ type Result struct {
 	Error    error
 }
 
-// Validate verifies that a CLI composition has an unambiguous command and option namespace.
+// Validate checks the composition and runs option validators on declared
+// defaults. Run checks the composition and validates only winning values.
 func (cli CLI) Validate() error {
-	_, _, err := cli.prepare()
-	return err
+	if _, _, err := cli.prepare(); err != nil {
+		return err
+	}
+	return validateDefaults(cli.Command, "")
 }
 
 // Run validates, resolves, parses, and executes one command without process-global side effects.
@@ -64,7 +67,7 @@ func (cli CLI) Run(execution Execution, args Arguments) Result {
 		}
 		return Result{}
 	}
-	if err := validateRequiredOptions(execution.Options); err != nil {
+	if err := validateOptionValues(execution.Options); err != nil {
 		return WarningResult(err)
 	}
 
@@ -388,11 +391,69 @@ func copyOptionWithEnvPrefix(option *Option, envPrefix string) (*Option, error) 
 	return copy, nil
 }
 
-func validateRequiredOptions(options Options) error {
-	for _, o := range options.Sorted() {
+func validateDefaults(cmd Command, prefix string) error {
+	if cmd.Meta.EnvPrefix != "" {
+		prefix = cmd.Meta.EnvPrefix
+	}
+	for _, opt := range cmd.Spec.Options.Sorted() {
+		if opt.Spec.Validator == nil || opt.Meta.Default == nil {
+			continue
+		}
+		o, err := copyOptionWithEnvPrefix(opt, prefix)
+		if err != nil {
+			return err
+		}
+		if err := resolveFallback(o, nil, false); err != nil {
+			return err
+		}
+		if err := o.validateValue(); err != nil {
+			return fmt.Errorf("invalid default on command %q: %w", cmd.Name(), err)
+		}
+	}
+	for _, child := range cmd.Commands.Sorted() {
+		if err := validateDefaults(*child, prefix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateOptionValues(options Options) error {
+	ordered := options.Sorted()
+	for _, o := range ordered {
 		if err := o.validateRequired(); err != nil {
 			return err
 		}
+	}
+	for _, o := range ordered {
+		if err := o.validateSemantic(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o Option) validateValue() error {
+	if err := o.validateRequired(); err != nil {
+		return err
+	}
+	return o.validateSemantic()
+}
+
+func (o Option) validateSemantic() error {
+	if o.Spec.Validator == nil || o.State.Source == OptionSourceUnset {
+		return nil
+	}
+	// A validator cannot rewrite the supplied value or the reusable definition.
+	o.Spec.ConfigNamespace = slices.Clone(o.Spec.ConfigNamespace)
+	if values, ok := o.Meta.Default.([]string); ok {
+		o.Meta.Default = slices.Clone(values)
+	}
+	if values, ok := o.State.Value.([]string); ok {
+		o.State.Value = slices.Clone(values)
+	}
+	if err := o.Spec.Validator(o); err != nil {
+		return fmt.Errorf("option --%s: %w", o.Name(), err)
 	}
 	return nil
 }

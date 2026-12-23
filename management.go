@@ -126,8 +126,8 @@ func parseSetting(o *Option, text string) (any, error) {
 		value = normalizeStringSlice(strings.Split(text, ","))
 	}
 	copy := *o
-	copy.State.Value = value
-	return value, copy.validateRequired()
+	copy.State = OptionState{Value: value, Source: OptionSourceArgument}
+	return value, copy.validateValue()
 }
 
 func mutationError(o *Option, err error) error {
@@ -158,7 +158,7 @@ func inspect(e *Execution, file *config.File, o *Option, trace *resolutionTrace)
 	if err := resolveOption(o, e, file, trace); err != nil {
 		return err
 	}
-	return o.validateRequired()
+	return o.validateValue()
 }
 
 func getSetting(e *Execution, file *config.File, o *Option) error {
@@ -178,7 +178,13 @@ func getSetting(e *Execution, file *config.File, o *Option) error {
 		}
 		trace = &resolutionTrace{}
 	}
-	err := inspect(e, file, o, trace)
+	var err error
+	if only {
+		// Explain lookups without invoking application validators on raw inspection.
+		err = resolveOption(o, e, file, trace)
+	} else {
+		err = inspect(e, file, o, trace)
+	}
 	if verbose {
 		stored := display(trace.stored, trace.hasStored)
 		if trace.storageErr != nil {

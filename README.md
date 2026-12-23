@@ -59,6 +59,35 @@ Boolean options accept `--verbose`, `--verbose=true`, and `--verbose=false`
 and their short equivalents. The bare flag means true. A separate token in
 `--verbose false` remains positional. Boolean defaults may be true.
 
+## Option validation
+
+Use `OptionSpec.Validator` for checks on one typed option. Keep checks that
+depend on other options in `CommandSpec.Validator`.
+
+```go
+theme := clic.OptionSpec{
+    Key: "theme", Kind: clic.StringOption, Configurable: true,
+    Validator: func(o clic.Option) error {
+        switch o.StringValue() {
+        case "system", "dark", "light":
+            return nil
+        }
+        return fmt.Errorf("expected system, dark or light")
+    },
+}
+```
+
+`CLI.Validate()` checks declared defaults. Ordinary execution checks the winning
+value after required checks and before command validation. An absent option
+with no default skips the callback. Explicit false and empty values still
+count as supplied. The callback receives a snapshot with its value and source.
+Avoid including secrets in validator errors.
+
+Effective `config get` and `config list --resolved` validate settings in their
+declaring context. `config set` validates its argument before writing, even
+with `--force`. Help, plain list, saved-only get and unset skip the callback
+so an invalid setting can be inspected and repaired.
+
 ## Configuration
 
 Mark options with `OptionSpec.Configurable` and supply `CLI.ConfigFiles` to

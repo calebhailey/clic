@@ -55,6 +55,160 @@ Handlers can read effective values with `execution.Options.StringValue(key)`,
 `BoolValue(key)`, and `StringValues(key)`. Each returns its zero value for
 an absent key or a value of another kind.
 
+Boolean options accept `--verbose`, `--verbose=true`, and `--verbose=false`
+and their short equivalents. The bare flag means true. A separate token in
+`--verbose false` remains positional. Boolean defaults may be true.
+
+## Option validation
+
+Use `OptionSpec.Validator` for checks on one typed option. Keep checks that
+depend on other options in `CommandSpec.Validator`.
+
+```go
+theme := clic.OptionSpec{
+    Key: "theme", Kind: clic.StringOption, Configurable: true,
+    Validator: func(o clic.Option) error {
+        switch o.StringValue() {
+        case "system", "dark", "light":
+            return nil
+        }
+        return fmt.Errorf("expected system, dark or light")
+    },
+}
+```
+
+`CLI.Validate()` checks declared defaults. Ordinary execution checks the winning
+value after required checks and before command validation. An absent option
+with no default skips the callback. Explicit false and empty values still
+count as supplied. The callback receives a snapshot with its value and source.
+Avoid including secrets in validator errors.
+
+Effective `config get` and `config list --resolved` validate settings in their
+declaring context. `config set` validates its argument before writing, even
+with `--force`. Help, plain list, saved-only get and unset skip the callback
+so an invalid setting can be inspected and repaired.
+
+## Configuration
+
+Mark options with `OptionSpec.Configurable` and supply `CLI.ConfigFiles` to
+read JSON settings. Mount `clic.AutoConfigCommand()` to add management commands
+and one global `--config` selector. Each factory call returns a fresh command.
+For the default presentation, use `Commands: clic.MustCommandsFrom(clic.AutoConfigCommand)`.
+
+```go
+config := clic.AutoConfigCommand()
+config.Meta.Order = 900
+
+cli := clic.CLI{
+    ConfigFiles: []string{"site.json", "website.json"},
+    Command: clic.Command{
+        Meta: clic.CommandMeta{EnvPrefix: "SITE_"},
+        Commands: clic.MustCommands(config),
+        Spec: clic.CommandSpec{
+            Key: "site", Help: clic.DefaultHelp,
+            Options: clic.Options{
+                "style": {
+                    Meta: clic.OptionMeta{
+                        Name: "theme", EnvName: "{{ .EnvPrefix }}THEME",
+                        Default: "system", ShowDefault: true,
+                    },
+                    Spec: clic.OptionSpec{
+                        Key: "style", Kind: clic.StringOption, Configurable: true,
+                        ConfigNamespace: []string{"website"}, ConfigKey: "theme",
+                    },
+                },
+            },
+        },
+    },
+}
+```
+
+```sh
+site config list
+site config set theme dark
+SITE_THEME=light site config get theme --verbose
+site config get theme --saved
+site config list --resolved
+site config unset theme
+```
+
+Customize the manager and its actions through `Meta` and `Spec.Help`. For
+example, set `config.Meta.Name = "preferences"` before mounting it to use
+`site preferences get theme`. Preserve the factory's stable keys, operations
+and flags. `Command.IsAutoConfig()` identifies the built-in command even after
+renaming. An application-defined command named `config` remains ordinary.
+
+The flag is `--theme`, the handler looks up `style`, and the JSON path is
+`website.theme`. Omit `ConfigNamespace` for a top-level key. Omit `ConfigKey`
+to use the option's stable key. Renaming a mounted command changes its
+management address while the storage path stays the same.
+
+* Values resolve from an explicit argument, environment, saved value, declared
+  default, then zero value. Inspect `Option.State.Source` to identify the winner.
+  Saved false, empty strings and empty arrays are present. JSON null cannot
+  supply a typed option.
+* Relative paths use `Execution.WorkingDirectory`. With a manager mounted, an
+  explicit `--config` wins over the root prefix plus `CONFIG` (here `SITE_CONFIG`).
+  An empty prefix disables that binding. Otherwise clic selects the first
+  existing candidate, even when empty or malformed. Files are never merged.
+  Only `set` creates a missing file, at the override or first candidate.
+* The first parent with a manager on each branch owns its subtree. Nested
+  managers and links to them are suppressed for that execution. Independent
+  sibling mounts can coexist. Each parent must have at least one configurable
+  option in its subtree. Addresses use
+  dot-separated mounted names relative to that command and the option's long
+  name. An option and a child command can share a name. For example, `theme`
+  and `theme.color` are distinct settings. Their JSON paths must still allow
+  both values to coexist. Hidden settings are included. Global settings appear at declaration.
+  Run `cli.Validate()` in tests to catch conflicts before release.
+* `get --saved` prints only stored data. Absence succeeds with zero output.
+  `get --verbose` explains resolution on stderr. Errors are returned through
+  `Result.Error` for the application to print once. Plain `list` needs no file.
+* `set` accepts comma-separated lists and writes JSON arrays. Use `--` before
+  positional values that begin with a dash. `unset` is idempotent. Use
+  `--force` only after inspecting a protected leaf, since its entire contents
+  can be discarded. Invalid parents and malformed documents still fail.
+* `OptionSpec.Secret` hides values in built-in help and cannot be combined with
+  `Configurable`. Custom help and custom configuration code control their own output.
+
+The standalone [config package](./config/) provides `Get`, `Exists`, `Set` and
+`Unset` on `config.File{Name: path}`. Lookups share a snapshot. Mutations read
+fresh data and replace regular files using a same-directory temporary file.
+Reads and writes follow symlinks. Atomic replacement preserves the link and
+updates its target. Only `Set` creates missing directories (mode `0700`) and
+files (mode `0600`). Concurrent writers can overwrite one another.
+
+### Configuration file locations
+
+Supply the home directory at the process boundary if any candidate uses
+`{{ .UserHome }}`. For example, to prefer a local file and then check a
+user-level file:
+
+```go
+home, err := os.UserHomeDir()
+if err != nil {
+    return err
+}
+execution.UserHome = home
+execution.WorkingDirectory = "."
+cli.ConfigFiles = []string{
+    "{{ .WorkingDirectory }}/site.json",
+    "{{ .UserHome }}/.config/site/config.json",
+}
+```
+
+A plain `site.json` also uses the working directory. If neither file exists,
+`config set` creates the first one. Put the home path first to create the
+user-level file by default.
+
+`CLI.Validate()` accepts relative filenames with an optional leading
+`{{ .UserHome }}/` or `{{ .WorkingDirectory }}/`. It rejects absolute paths,
+`~`, parent components (`..`), and other template expressions. An explicit
+prefix requires a nonempty execution field when discovery reaches it.
+The checks help prevent mistakes and do not restrict symlink targets.
+Runtime overrides such as `--config ../shared.json` or an absolute path in
+`SITE_CONFIG` remain available and are treated as literal paths.
+
 ## Presentation templates and remixing
 
 `CommandMeta.Description`, `CommandMeta.Usage`, and `OptionMeta.Description`

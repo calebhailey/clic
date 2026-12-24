@@ -216,7 +216,7 @@ func TestRunOptionParsingAndPrecedence(t *testing.T) {
 		t.Fatalf("invalid boolean environment = %#v", result)
 	}
 	result = cli.Run(testExecution(nil), Arguments{"--bool=false"})
-	if result.ExitCode != 1 {
+	if result != (Result{}) || got != "default:false" {
 		t.Fatalf("boolean value = %#v", result)
 	}
 }
@@ -436,7 +436,6 @@ func TestValidateRejectsCompositionCollisions(t *testing.T) {
 		{Command: Command{Meta: CommandMeta{Name: "tool"}, Spec: CommandSpec{Key: "tool"}, Commands: Commands{"one": {Meta: CommandMeta{Name: "same"}, Spec: CommandSpec{Key: "one"}}, "two": {Meta: CommandMeta{Name: "two", Aliases: []string{"same"}}, Spec: CommandSpec{Key: "two"}}}}},
 		{Command: Command{Meta: CommandMeta{Name: "tool"}, Spec: CommandSpec{Key: "tool", Options: Options{"flag": {Meta: OptionMeta{Name: "flag", Default: true}, Spec: OptionSpec{Key: "flag", Kind: StringOption}}}}}},
 		{Command: Command{Meta: CommandMeta{Name: "tool"}, Spec: CommandSpec{Key: "tool", Options: Options{"flag": {Meta: OptionMeta{Name: "flag"}, Spec: OptionSpec{Key: "flag", Kind: BoolOption, Required: true}}}}}},
-		{Command: Command{Meta: CommandMeta{Name: "tool"}, Spec: CommandSpec{Key: "tool", Options: Options{"flag": {Meta: OptionMeta{Name: "flag", Default: true}, Spec: OptionSpec{Key: "flag", Kind: BoolOption}}}}}},
 	}
 	for index, cli := range tests {
 		if err := cli.Validate(); err == nil {

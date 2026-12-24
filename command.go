@@ -54,6 +54,13 @@ type MetadataTemplateData struct {
 	EnvName   string
 }
 
+type commandKind uint8
+
+const (
+	standardCommand commandKind = iota
+	autoConfigCommand
+)
+
 // CommandSpec is reusable command behavior.
 type CommandSpec struct {
 	Key       string
@@ -61,6 +68,7 @@ type CommandSpec struct {
 	Help      func(CommandMeta, *Execution) error
 	Validator func(*Execution) error
 	Handler   func(*Execution) error
+	kind      commandKind
 }
 
 // CommandState is execution-local command state.
@@ -105,6 +113,10 @@ func (command Command) Link(from string) (*Link, bool) {
 	}
 	return nil, false
 }
+
+// IsAutoConfig reports whether this command was built by AutoConfigCommand.
+// Renaming it or changing its presentation does not change its identity.
+func (command Command) IsAutoConfig() bool { return command.Spec.kind == autoConfigCommand }
 
 // IsNamespace reports whether a command is an organizational command.
 func (command Command) IsNamespace() bool {

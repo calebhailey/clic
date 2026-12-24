@@ -2,6 +2,7 @@ package clic
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -42,10 +43,15 @@ func parseArguments(execution *Execution, args Arguments) (Arguments, error) {
 		}
 		explicit[option.Spec.Key] = true
 		if option.Spec.Kind == BoolOption {
+			enabled := true
 			if hasValue {
-				return nil, fmt.Errorf("boolean option %q does not accept a value", name)
+				var err error
+				enabled, err = strconv.ParseBool(value)
+				if err != nil {
+					return nil, fmt.Errorf("invalid boolean value for option %q", name)
+				}
 			}
-			option.State.Value = true
+			option.State.Value = enabled
 			option.State.Source = OptionSourceArgument
 			continue
 		}

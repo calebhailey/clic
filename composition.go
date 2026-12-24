@@ -13,8 +13,13 @@ type setting struct {
 
 type settings map[string]setting
 
-// Canonical command paths identify generated commands even when reached by a link.
-type managementIndex map[string]settings
+type management struct {
+	entries  settings
+	listPath string
+}
+
+// Canonical mounted paths work for aliases and deep links as well.
+type managementIndex map[string]management
 
 type composition struct {
 	root             string
@@ -27,6 +32,9 @@ type composition struct {
 // prepare is shared by Validate and Run. Validate authored declarations first,
 // then check the generated commands against the same effective-option rules.
 func (cli CLI) prepare() (CLI, managementIndex, error) {
+	if cli.IsAutoConfig() {
+		return cli, nil, fmt.Errorf("AutoConfigCommand must be mounted as a child command")
+	}
 	if err := validateCommandTree(cli.Command, "entrypoint"); err != nil {
 		return cli, nil, err
 	}
@@ -47,10 +55,10 @@ func (cli CLI) prepare() (CLI, managementIndex, error) {
 	}
 	if len(index.management) > 0 {
 		if len(cli.ConfigFiles) == 0 {
-			return cli, nil, fmt.Errorf("AutoConfig requires a nonempty default filename in CLI.ConfigFiles")
+			return cli, nil, fmt.Errorf("AutoConfigCommand requires a nonempty default filename in CLI.ConfigFiles")
 		}
 		if index.selectorConflict != "" {
-			return cli, nil, fmt.Errorf("option key or name config is reserved by AutoConfig in %q", index.selectorConflict)
+			return cli, nil, fmt.Errorf("option key or name config is reserved by AutoConfigCommand in %q", index.selectorConflict)
 		}
 		opts := maps.Clone(root.Spec.Options)
 		if opts == nil {
@@ -142,8 +150,13 @@ func (c *composition) visit(cmd *Command, path, prefix, relative string, owner s
 	if cmd.Meta.EnvPrefix != "" {
 		prefix = cmd.Meta.EnvPrefix
 	}
-	generate := owner == nil && cmd.Spec.AutoConfig
-	if generate {
+	children := cmd.Commands.Sorted()
+	manager, err := c.findManager(children, path)
+	if err != nil {
+		return nil, 0, err
+	}
+	active := manager != nil && owner == nil
+	if active {
 		owner = settings{}
 		relative = ""
 	}
@@ -159,12 +172,16 @@ func (c *composition) visit(cmd *Command, path, prefix, relative string, owner s
 		}
 		copy := *cmd
 		copy.Commands = maps.Clone(cmd.Commands)
-		if copy.Commands == nil {
-			copy.Commands = Commands{}
-		}
 		result = &copy
 	}
-	for _, child := range cmd.Commands.Sorted() {
+	for _, child := range children {
+		if child == manager {
+			if !active {
+				clone()
+				delete(result.Commands, child.Spec.Key)
+			}
+			continue
+		}
 		mounted, n, err := c.visit(child, path+"."+child.Name(), prefix, relative+child.Name()+".", owner)
 		if err != nil {
 			return nil, 0, err
@@ -175,22 +192,72 @@ func (c *composition) visit(cmd *Command, path, prefix, relative string, owner s
 			result.Commands[child.Spec.Key] = mounted
 		}
 	}
-	if cmd.Spec.AutoConfig && count == 0 {
-		return nil, 0, fmt.Errorf("%s: AutoConfig requires a configurable option in its subtree", path)
+	if manager != nil && count == 0 {
+		return nil, 0, fmt.Errorf("%s: AutoConfigCommand requires a configurable option in its subtree", path)
 	}
-	if generate {
-		if cmd.Commands["config"] != nil {
-			return nil, 0, fmt.Errorf("%s: generated config conflicts with existing command", path)
+	if active {
+		base := path + "." + manager.Name()
+		m := management{entries: owner, listPath: manager.Name() + " " + manager.Commands["list"].Name()}
+		c.management[base] = m
+		for _, action := range manager.Commands {
+			c.management[base+"."+action.Name()] = m
 		}
-		clone()
-		generated := managementCommand()
-		result.Commands["config"] = generated
-		c.management[path+".config"] = owner
-		for key := range generated.Commands {
-			c.management[path+".config."+key] = owner
-		}
+	}
+	if result != cmd {
+		result.Links = reachableLinks(result)
 	}
 	return result, count, nil
+}
+
+// Links were validated before composition. Remove only those that lost
+// their target when a nested management command was suppressed.
+func reachableLinks(cmd *Command) Links {
+	var links Links
+	for _, link := range cmd.Links {
+		target := cmd
+		for _, part := range link.To {
+			target, _ = target.SubCommand(part)
+			if target == nil {
+				break
+			}
+		}
+		if target != nil {
+			links = append(links, link)
+		}
+	}
+	return links
+}
+
+func (c *composition) findManager(children []*Command, path string) (*Command, error) {
+	var manager *Command
+	for _, child := range children {
+		if !child.IsAutoConfig() {
+			continue
+		}
+		if manager != nil {
+			return nil, fmt.Errorf("%s: multiple auto-config commands", path)
+		}
+		manager = child
+	}
+	if manager == nil {
+		return nil, nil
+	}
+	if manager.Spec.Key != "config" || len(manager.Commands) != 4 {
+		return nil, fmt.Errorf("%s: preserve the auto-config command key and its four actions", path)
+	}
+	if err := c.validateIdentifiers(manager, path); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"get", "list", "set", "unset"} {
+		action := manager.Commands[key]
+		if action == nil || action.IsAutoConfig() || len(action.Commands) > 0 {
+			return nil, fmt.Errorf("%s: expected auto-config action %q", path, key)
+		}
+		if err := c.validateIdentifiers(action, path); err != nil {
+			return nil, err
+		}
+	}
+	return manager, nil
 }
 
 func (c *composition) register(s setting) error {

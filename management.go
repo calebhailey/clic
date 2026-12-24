@@ -13,7 +13,11 @@ import (
 	"github.com/calebhailey/clic/config"
 )
 
-func managementCommand() *Command {
+// AutoConfigCommand returns a fresh management command for its parent's
+// subtree. Mount it with MustCommands or pass the factory to MustCommandsFrom.
+// Customize presentation through Meta and Help, keeping the stable keys and
+// built-in operations intact. An ancestor mount suppresses nested mounts.
+func AutoConfigCommand() Command {
 	command := func(name, description, usage string) *Command {
 		return &Command{
 			Meta: CommandMeta{Description: description, Usage: []string{"{{ .Command }}" + usage + " [options]"}},
@@ -24,6 +28,7 @@ func managementCommand() *Command {
 		cmd.Spec.Options[key] = &Option{Spec: OptionSpec{Key: key, Kind: BoolOption}, Meta: OptionMeta{Description: description}}
 	}
 	root := command("config", "Manage saved configuration.", " <command>")
+	root.Spec.kind = autoConfigCommand
 	list := command("list", "List configurable settings.", "")
 	flag(list, "resolved", "Include saved and effective values.")
 	get := command("get", "Print a setting.", " <setting>")
@@ -35,12 +40,12 @@ func managementCommand() *Command {
 		flag(cmd, "force", "Allow replacing or removing a protected leaf.")
 	}
 	root.Commands = Commands{"list": list, "get": get, "set": set, "unset": unset}
-	return root
+	return *root
 }
 
 // Dispatch before resolving inherited globals or validating application values.
 // A damaged setting must not prevent an unrelated inspection or repair.
-func (cli CLI) runManagement(e *Execution, entries settings) Result {
+func (cli CLI) runManagement(e *Execution, m management) Result {
 	if e.Options.BoolValue("help") || e.Command.IsNamespace() {
 		if err := e.Command.Help(e); err != nil {
 			return WarningResult(err)
@@ -49,7 +54,7 @@ func (cli CLI) runManagement(e *Execution, entries settings) Result {
 	}
 	// Only globals declared by this owner can be both addressable here
 	// and supplied as flags on this management invocation.
-	for address, entry := range entries {
+	for address, entry := range m.entries {
 		o := entry.option
 		if o.Meta.Global && !strings.Contains(address, ".") {
 			if arg := e.Options[o.Spec.Key]; arg != nil && arg.State.Source == OptionSourceArgument {
@@ -57,13 +62,14 @@ func (cli CLI) runManagement(e *Execution, entries settings) Result {
 			}
 		}
 	}
-	if err := cli.manage(e, entries); err != nil {
+	if err := cli.manage(e, m); err != nil {
 		return WarningResult(err)
 	}
 	return Result{}
 }
 
-func (cli CLI) manage(e *Execution, entries settings) error {
+func (cli CLI) manage(e *Execution, m management) error {
+	entries := m.entries
 	action := e.Command.Spec.Key
 	args := e.Command.State.Arguments
 	want := 1
@@ -86,7 +92,7 @@ func (cli CLI) manage(e *Execution, entries settings) error {
 	if want > 0 {
 		entry, ok := entries[args[0]]
 		if !ok {
-			return fmt.Errorf("unknown setting %q; use config list to see supported settings", args[0])
+			return fmt.Errorf("unknown setting %q; use %s to see supported settings", args[0], m.listPath)
 		}
 		opt = entry.option
 	}

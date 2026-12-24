@@ -42,8 +42,9 @@ func siteCLI() CLI {
 	return CLI{
 		ConfigFiles: []string{"site.json", "website.json"},
 		Command: Command{
-			Meta: CommandMeta{EnvPrefix: "SITE_"},
-			Spec: CommandSpec{Key: "site", AutoConfig: true, Help: DefaultHelp, Options: options, Handler: handler},
+			Meta:     CommandMeta{EnvPrefix: "SITE_"},
+			Spec:     CommandSpec{Key: "site", Help: DefaultHelp, Options: options, Handler: handler},
+			Commands: MustCommandsFrom(AutoConfigCommand),
 		},
 	}
 }
@@ -120,7 +121,7 @@ func TestAutoResolution(t *testing.T) {
 	s.expect(t, "", "--config", "custom", "config", "set", "theme", "")
 	s.expect(t, `"" saved true ["one"] []`, "--config=custom")
 	s.expect(t, "\n", "config", "get", "theme", "--saved", "--config", "custom")
-	s.cli.Spec.AutoConfig = false
+	delete(s.cli.Commands, "config")
 	s.run(t, true, "--config=custom")
 	s.write(t, "site.json", `{"website":{"theme":"blue"}}`)
 	s.expect(t, `"blue" saved true ["one"] []`)
@@ -210,7 +211,8 @@ func TestAutoComposition(t *testing.T) {
 	s.expect(t, "", "web", "config", "set", "theme", "blue")
 	s.expect(t, "blue\n", "other", "config", "get", "theme")
 	s.expect(t, `"blue" saved true ["one"] []`, "quick")
-	s.cli.Spec.AutoConfig = true
+	manager := AutoConfigCommand()
+	s.cli.Commands["config"] = &manager
 	// A suppressed command leaves ordinary positional arguments untouched.
 	s.expect(t, `"blue" saved true ["one"] ["config" "get" "theme"]`, "website", "config", "get", "theme")
 	s.expect(t, "blue\n", "config", "get", "website.theme")
@@ -220,27 +222,31 @@ func TestAutoComposition(t *testing.T) {
 	if !strings.Contains(list, "website.theme") || strings.Contains(list, "web.theme") || !strings.Contains(list, "Style of host website") {
 		t.Fatal(list)
 	}
-	if child.Commands["config"] != nil || s.cli.Commands["config"] != nil || s.cli.Spec.Options["config"] != nil {
+	if child.Commands["config"] == nil || s.cli.Commands["config"] != &manager || s.cli.Spec.Options["config"] != nil {
 		t.Fatal("generation mutated composition")
 	}
 }
 
 func TestAutoValidation(t *testing.T) {
 	for name, change := range map[string]func(*CLI){
-		"nil files":        func(c *CLI) { c.ConfigFiles = nil },
-		"blank":            func(c *CLI) { c.ConfigFiles[0] = "" },
-		"secret":           func(c *CLI) { c.Spec.Options["style"].Spec.Secret = true },
-		"reserved":         func(c *CLI) { c.Spec.Options["style"].Meta.Name = "config" },
-		"dot":              func(c *CLI) { c.Spec.Options["style"].Spec.ConfigKey = "a.b" },
-		"segment":          func(c *CLI) { c.Spec.Options["style"].Spec.ConfigNamespace = []string{""} },
-		"verbose":          func(c *CLI) { c.Spec.Options["verbose"].Meta.Global = true },
-		"force":            func(c *CLI) { c.Spec.Options["style"].Meta.Global = true; c.Spec.Options["style"].Meta.Name = "force" },
-		"path":             func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "website" },
-		"kind":             func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "verbose" },
-		"empty suppressed": func(c *CLI) { c.Commands = Commands{"a": {Spec: CommandSpec{Key: "a", AutoConfig: true}}} },
-		"authored":         func(c *CLI) { c.Commands = Commands{"config": {Spec: CommandSpec{Key: "config"}}} },
+		"nil files": func(c *CLI) { c.ConfigFiles = nil },
+		"blank":     func(c *CLI) { c.ConfigFiles[0] = "" },
+		"secret":    func(c *CLI) { c.Spec.Options["style"].Spec.Secret = true },
+		"reserved":  func(c *CLI) { c.Spec.Options["style"].Meta.Name = "config" },
+		"dot":       func(c *CLI) { c.Spec.Options["style"].Spec.ConfigKey = "a.b" },
+		"segment":   func(c *CLI) { c.Spec.Options["style"].Spec.ConfigNamespace = []string{""} },
+		"verbose":   func(c *CLI) { c.Spec.Options["verbose"].Meta.Global = true },
+		"force":     func(c *CLI) { c.Spec.Options["style"].Meta.Global = true; c.Spec.Options["style"].Meta.Name = "force" },
+		"path":      func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "website" },
+		"kind":      func(c *CLI) { c.Spec.Options["tags"].Spec.ConfigKey = "verbose" },
+		"empty suppressed": func(c *CLI) {
+			c.Commands["a"] = &Command{Spec: CommandSpec{Key: "a"}, Commands: MustCommands(AutoConfigCommand())}
+		},
+		"authored": func(c *CLI) {
+			c.Commands["custom"] = &Command{Spec: CommandSpec{Key: "custom"}, Meta: CommandMeta{Name: "config"}}
+		},
 		"alias": func(c *CLI) {
-			c.Commands = Commands{"a": {Spec: CommandSpec{Key: "a"}, Meta: CommandMeta{Aliases: []string{"config"}}}}
+			c.Commands["a"] = &Command{Spec: CommandSpec{Key: "a"}, Meta: CommandMeta{Aliases: []string{"config"}}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -273,7 +279,7 @@ func TestConcurrentAutoConfig(t *testing.T) {
 func TestManagedGlobals(t *testing.T) {
 	s := newSite(t)
 	s.cli.Spec.Options["style"].Meta.Global = true
-	s.cli.Commands = Commands{"run": {Spec: CommandSpec{Key: "run", Handler: func(*Execution) error { return nil }}}}
+	s.cli.Commands["run"] = &Command{Spec: CommandSpec{Key: "run", Handler: func(*Execution) error { return nil }}}
 	s.env["SITE_THEME"] = "light"
 	s.expect(t, "", "config", "set", "theme", "dark")
 	s.expect(t, "gold\n", "--theme=gold", "config", "get", "theme")
@@ -290,7 +296,7 @@ func TestManagedGlobals(t *testing.T) {
 
 func TestConfigDisabled(t *testing.T) {
 	s := newSite(t)
-	s.cli.Spec.AutoConfig = false
+	delete(s.cli.Commands, "config")
 	for _, o := range s.cli.Spec.Options {
 		o.Spec.Configurable = false
 	}
@@ -336,7 +342,7 @@ func TestSiblingSelectorConflict(t *testing.T) {
 	if err := s.cli.Validate(); err == nil {
 		t.Fatal("reserved config key")
 	}
-	child.Spec.AutoConfig = false
+	delete(child.Commands, "config")
 	if err := s.cli.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -391,13 +397,13 @@ func TestOptionAndChildShareName(t *testing.T) {
 	// The root option and child share the stable key "style" and mounted name "theme".
 	s.cli.Spec.Options["style"].Meta.Global = true
 	color := &Option{Spec: OptionSpec{Key: "color", Configurable: true}}
-	s.cli.Commands = Commands{"style": {
+	s.cli.Commands["style"] = &Command{
 		Meta: CommandMeta{Name: "theme"},
 		Spec: CommandSpec{Key: "style", Options: Options{"color": color}, Handler: func(e *Execution) error {
 			_, err := fmt.Fprintln(e.Stdout, e.Options.StringValue("style"), e.Options.StringValue("color"))
 			return err
 		}},
-	}}
+	}
 	if err := s.cli.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -417,6 +423,125 @@ func TestOptionAndChildShareName(t *testing.T) {
 		t.Fatal(err)
 	}
 	color.Spec.ConfigNamespace = nil
-	s.cli.Spec.AutoConfig = false
+	delete(s.cli.Commands, "config")
 	s.expect(t, "light blue\n", "theme", "--theme=light")
+}
+
+func TestAutoConfigPresentation(t *testing.T) {
+	s := newSite(t)
+	manager := AutoConfigCommand()
+	manager.Meta.Name = "preferences"
+	manager.Meta.Order = 900
+	manager.Meta.Aliases = []string{"prefs"}
+	manager.Meta.Description = "Site preferences."
+	manager.Commands["get"].Meta.Name = "read"
+	manager.Commands["get"].Meta.Aliases = []string{"show"}
+	manager.Commands["get"].Meta.Order = 999
+	manager.Commands["list"].Meta.Name = "keys"
+	s.cli.Commands = MustCommands(manager, Command{Spec: CommandSpec{Key: "publish"}})
+	s.cli.Links = Links{{From: "lookup", To: []string{"prefs", "show"}}}
+	if !manager.IsAutoConfig() || manager.Commands["get"].IsAutoConfig() {
+		t.Fatal("unexpected manager identity")
+	}
+	help, _ := s.run(t, false, "--help")
+	if !strings.Contains(help, "Site preferences.") || strings.Index(help, "\tpublish") < 0 || strings.Index(help, "\tpreferences") < strings.Index(help, "\tpublish") {
+		t.Fatal(help)
+	}
+	help, _ = s.run(t, false, "prefs", "--help")
+	if !strings.Contains(help, "site preferences <command>") || strings.Index(help, "\tunset") < 0 || strings.Index(help, "\tread") < strings.Index(help, "\tunset") {
+		t.Fatal(help)
+	}
+	s.expect(t, "", "prefs", "set", "theme", "blue")
+	for _, args := range [][]string{{"preferences", "read", "theme"}, {"prefs", "show", "theme"}, {"lookup", "theme"}} {
+		s.expect(t, "blue\n", args...)
+	}
+	_, diag := s.run(t, true, "prefs", "show", "unknown")
+	if !strings.Contains(diag, "preferences keys") {
+		t.Fatal(diag)
+	}
+	manager.Meta.Hidden = true
+	s.cli.Commands["config"] = &manager
+	help, _ = s.run(t, false, "--help")
+	if strings.Contains(help, "Site preferences.") {
+		t.Fatal(help)
+	}
+	manager.Commands["get"].Spec.Help = func(_ CommandMeta, e *Execution) error {
+		_, err := fmt.Fprintln(e.Stdout, "custom help")
+		return err
+	}
+	s.expect(t, "custom help\n", "prefs", "show", "--help")
+	fresh := AutoConfigCommand()
+	if fresh.Name() != "config" || fresh.Commands["get"].Name() != "get" || fresh.Commands["get"].Spec.Options["saved"] == manager.Commands["get"].Spec.Options["saved"] {
+		t.Fatal("shared factory state")
+	}
+}
+
+func TestSuppressedAutoConfigLinks(t *testing.T) {
+	s := newSite(t)
+	child := siteCLI().Command
+	child.Meta.Name = "website"
+	child.Commands["config"].Meta.Name = "preferences"
+	child.Links = Links{{From: "lookup", To: []string{"preferences", "get"}}}
+	s.cli.Commands["site"] = &child
+	s.cli.Links = Links{
+		{From: "shortcut", To: []string{"website", "preferences", "get"}},
+		{From: "web", To: []string{"website"}},
+	}
+	prepared, _, err := s.cli.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := prepared.Link("shortcut"); ok {
+		t.Fatal("kept link to suppressed manager")
+	}
+	if _, ok := prepared.Link("web"); !ok {
+		t.Fatal("lost unrelated link")
+	}
+	if _, ok := prepared.Commands["site"].Link("lookup"); ok {
+		t.Fatal("kept nested link")
+	}
+	if prepared.Commands["site"].Commands["config"] != nil {
+		t.Fatal("kept nested manager")
+	}
+	s.expect(t, "", "config", "set", "website.theme", "gold")
+	s.cli.Command = child
+	s.expect(t, "gold\n", "lookup", "theme")
+}
+
+func TestCustomConfigIsOrdinaryCommand(t *testing.T) {
+	s := newSite(t)
+	s.cli.ConfigFiles = nil
+	custom := Command{Spec: CommandSpec{Key: "config", Handler: func(e *Execution) error {
+		_, err := fmt.Fprintln(e.Stdout, "custom")
+		return err
+	}}}
+	s.cli.Commands = MustCommands(custom)
+	if custom.IsAutoConfig() {
+		t.Fatal("identified by key")
+	}
+	s.expect(t, "custom\n", "config")
+	s.run(t, true, "--config", "file", "config")
+}
+
+func TestInvalidManagerMounts(t *testing.T) {
+	c := siteCLI()
+	second := AutoConfigCommand()
+	second.Spec.Key = "alternate"
+	c.Commands["alternate"] = &second
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "multiple auto-config") {
+		t.Fatal(err)
+	}
+	c.Commands = MustCommands(second)
+	if err := c.Validate(); err == nil {
+		t.Fatal("changed implementation key accepted")
+	}
+	c.Commands = MustCommands(AutoConfigCommand())
+	delete(c.Commands["config"].Commands, "set")
+	if err := c.Validate(); err == nil {
+		t.Fatal("missing action accepted")
+	}
+	c.Command = AutoConfigCommand()
+	if err := c.Validate(); err == nil {
+		t.Fatal("accepted manager without parent")
+	}
 }

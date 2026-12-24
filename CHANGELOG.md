@@ -14,7 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 * Added `OptionSpec.ConfigKey` and `Option.ConfigKey()` to select a configuration
   leaf key independently of the option's stable key and flag name.
 * Added opt-in JSON configuration discovery, typed saved values,
-  `OptionSourceConfig`, generated management commands and a global file selector.
+  `OptionSourceConfig`, and a global file selector. Mount a fresh
+  `AutoConfigCommand()` to manage settings and use `Command.IsAutoConfig()`
+  to identify the built-in command.
 * Added the standalone `config.File` JSON reader and writer with protected
   mutations and atomic replacement on supported filesystems.
 * Added `OptionSpec.Secret` to suppress built-in help values and prevent
@@ -23,8 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 * **Compatibility**. Use keyed literals for `CLI`, `Execution`, `CommandSpec` and `OptionSpec`.
   The `ConfigNamespace` slice makes `OptionSpec` non-comparable, including in
   structs that embed it. Use stable keys for maps and comparisons.
-  Validation now rejects dotted identifiers even without AutoConfig. Enabling
-  AutoConfig reserves the option key and long name `config` throughout the CLI.
+  `CommandSpec` now contains a private command kind. Validation rejects dotted
+  identifiers. Mounting `AutoConfigCommand()` reserves the option key and
+  long name `config` throughout the CLI.
 
 ## v0.4.4 (2026-09-02)
 

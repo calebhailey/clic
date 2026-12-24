@@ -91,16 +91,21 @@ so an invalid setting can be inspected and repaired.
 ## Configuration
 
 Mark options with `OptionSpec.Configurable` and supply `CLI.ConfigFiles` to
-read JSON settings. Enable `CommandSpec.AutoConfig` to also generate management
-commands and one global `--config` selector.
+read JSON settings. Mount `clic.AutoConfigCommand()` to add management commands
+and one global `--config` selector. Each factory call returns a fresh command.
+For the default presentation, use `Commands: clic.MustCommandsFrom(clic.AutoConfigCommand)`.
 
 ```go
+config := clic.AutoConfigCommand()
+config.Meta.Order = 900
+
 cli := clic.CLI{
     ConfigFiles: []string{"site.json", "website.json"},
     Command: clic.Command{
         Meta: clic.CommandMeta{EnvPrefix: "SITE_"},
+        Commands: clic.MustCommands(config),
         Spec: clic.CommandSpec{
-            Key: "site", AutoConfig: true, Help: clic.DefaultHelp,
+            Key: "site", Help: clic.DefaultHelp,
             Options: clic.Options{
                 "style": {
                     Meta: clic.OptionMeta{
@@ -127,6 +132,12 @@ site config list --resolved
 site config unset theme
 ```
 
+Customize the manager and its actions through `Meta` and `Spec.Help`. For
+example, set `config.Meta.Name = "preferences"` before mounting it to use
+`site preferences get theme`. Preserve the factory's stable keys, operations
+and flags. `Command.IsAutoConfig()` identifies the built-in command even after
+renaming. An application-defined command named `config` remains ordinary.
+
 The flag is `--theme`, the handler looks up `style`, and the JSON path is
 `website.theme`. Omit `ConfigNamespace` for a top-level key. Omit `ConfigKey`
 to use the option's stable key. Renaming a mounted command changes its
@@ -136,12 +147,15 @@ management address while the storage path stays the same.
   default, then zero value. Inspect `Option.State.Source` to identify the winner.
   Saved false, empty strings and empty arrays are present. JSON null cannot
   supply a typed option.
-* Relative paths use `Execution.WorkingDirectory`. With AutoConfig, an
+* Relative paths use `Execution.WorkingDirectory`. With a manager mounted, an
   explicit `--config` wins over the root prefix plus `CONFIG` (here `SITE_CONFIG`).
   An empty prefix disables that binding. Otherwise clic selects the first
   existing candidate, even when empty or malformed. Files are never merged.
   Only `set` creates a missing file, at the override or first candidate.
-* The first enabled command on each branch manages its subtree. Addresses use
+* The first parent with a manager on each branch owns its subtree. Nested
+  managers and links to them are suppressed for that execution. Independent
+  sibling mounts can coexist. Each parent must have at least one configurable
+  option in its subtree. Addresses use
   dot-separated mounted names relative to that command and the option's long
   name. An option and a child command can share a name. For example, `theme`
   and `theme.color` are distinct settings. Their JSON paths must still allow

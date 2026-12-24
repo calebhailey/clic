@@ -53,8 +53,8 @@ func (cli CLI) Run(execution Execution, args Arguments) Result {
 	if execution.Command.IsNamespace() && len(execution.Command.State.Arguments) != 0 {
 		return WarningResult(fmt.Errorf("unknown command %q", execution.Command.State.Arguments[0]))
 	}
-	if settings, ok := management[strings.Join(execution.CommandPath, ".")]; ok {
-		return cli.runManagement(&execution, settings)
+	if manager, ok := management[strings.Join(execution.CommandPath, ".")]; ok {
+		return cli.runManagement(&execution, manager)
 	}
 	file, err := cli.selectFile(&execution, len(management) > 0, false)
 	if err != nil {

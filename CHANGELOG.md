@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## Unreleased
 
+* Added an opt-in `clictest.AssertNoHelpStutters` assertion for detecting repeated command names in rendered usage metadata across a composed CLI.
+
 ## v0.4.4 (2026-09-02)
 
 * Added `OptionState.Source` to identify whether an effective option value was

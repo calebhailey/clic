@@ -110,6 +110,31 @@ See [`cmd/clippy`](./cmd/clippy) for a small executable example and
 For agent guidance on implementing or remixing clic command trees, see the
 [`clic CLI` skill](./skills/clic-cli/SKILL.md).
 
+## Testing usage
+
+Use the optional `clictest` package in your CLI tests to catch command-name
+stutters such as `mycli files list list <path>`.
+
+```go
+import (
+	"testing"
+
+	"github.com/calebhailey/clic/clictest"
+)
+
+func TestHelpStutters(t *testing.T) {
+	clictest.AssertNoHelpStutters(t, CLI)
+}
+```
+
+The assertion checks usage metadata across the composed command tree, using
+the actual mounted paths and names. It flags adjacent repetitions of the
+selected command's name or specification key, but does not inspect prose or
+flag repetition within a valid mounted path. It checks explicitly declared
+usage templates, including those for hidden commands, without invoking
+handlers or custom help renderers. Newly mounted commands are covered
+automatically.
+
 ## Example
 
 Build the example CLI program (`clippy`) using `go build`:
